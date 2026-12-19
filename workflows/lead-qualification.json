@@ -1,0 +1,719 @@
+{
+  "name": "lead-qualification",
+  "nodes": [
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {
+          "maxRetries": 3
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        720,
+        208
+      ],
+      "id": "f29ff791-076b-4559-882f-b7b50c36f65e",
+      "name": "OpenAI Chat Model",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"score\": 85,\n  \"classification\": \"hot\",\n  \"reason\": \"Clear automation need, suitable budget, and short timeline.\",\n  \"recommended_action\": \"Contact within 24 hours\"\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        1024,
+        208
+      ],
+      "id": "3828cf75-204d-4261-bc0e-c5432f4fc232",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id, email\nFROM leads\nWHERE email = $1;",
+        "options": {
+          "queryReplacement": "={{ [ $json.body.email ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        272,
+        -144
+      ],
+      "id": "039f5306-9f16-43b2-a0a9-6d3ec064dc11",
+      "name": "Check Existing Lead",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6941bd70-c10d-4a2f-ae4e-7d948fecc80e",
+              "name": "name",
+              "value": "={{ $('Lead Intake Webhook').item.json.body.name }}",
+              "type": "string"
+            },
+            {
+              "id": "f5970d9e-bbf5-45e8-ba25-95e34553cd4c",
+              "name": "email",
+              "value": "={{ $('Lead Intake Webhook').item.json.body.email }}",
+              "type": "string"
+            },
+            {
+              "id": "9d7a1c66-2876-472a-aaff-247cf3cea8b1",
+              "name": "company",
+              "value": "={{ $('Lead Intake Webhook').item.json.body.company }}",
+              "type": "string"
+            },
+            {
+              "id": "4aa01d57-0843-4c82-9e06-2e9fe9a76cb1",
+              "name": "message",
+              "value": "={{ $('Lead Intake Webhook').item.json.body.message }}",
+              "type": "string"
+            },
+            {
+              "id": "bc139468-67d1-48ac-8c52-60d83b5ced1d",
+              "name": "budget",
+              "value": "={{ $('Lead Intake Webhook').item.json.body.budget }}",
+              "type": "number"
+            },
+            {
+              "id": "94d6344d-fffd-46d1-ac88-66d323f2e5f1",
+              "name": "timeline",
+              "value": "={{ $('Lead Intake Webhook').item.json.body.timeline }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        640,
+        -32
+      ],
+      "id": "fad00536-1345-4baf-8151-af8a59dfbb7f",
+      "name": "Prepare Lead Data"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are qualifying an inbound sales lead.\n\nLead details:\nName: {{ $json.name }}\nEmail: {{ $json.email }}\nCompany: {{ $json.company }}\nMessage: {{ $json.message }}\nBudget: {{ $json.budget }}\nTimeline: {{ $json.timeline }}\n\nEvaluate the lead based on:\n- clarity of need\n- budget\n- urgency\n- business fit\n- likelihood of becoming a customer\n\nReturn:\n- score from 0 to 100\n- classification: hot, warm, or cold\n- short reason\n- recommended next action",
+        "hasOutputParser": true,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        848,
+        -48
+      ],
+      "id": "a8833317-02f0-4e0e-ac90-c4f2f46b7787",
+      "name": "Qualify Lead with AI"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO leads (\n  name,\n  email,\n  company,\n  message,\n  budget,\n  timeline,\n  score,\n  classification,\n  reason,\n  recommended_action\n)\nVALUES (\n  $1, $2, $3, $4, $5,\n  $6, $7, $8, $9, $10\n)\nRETURNING id, email, score, classification;",
+        "options": {
+          "queryReplacement": "={{ [ $('Prepare Lead Data').item.json.name, $('Prepare Lead Data').item.json.email, $('Prepare Lead Data').item.json.company, $('Prepare Lead Data').item.json.message, $('Prepare Lead Data').item.json.budget, $('Prepare Lead Data').item.json.timeline, $json.output.score, $json.output.classification, $json.output.reason, $json.output.recommended_action ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1168,
+        0
+      ],
+      "id": "da4e48ee-033b-49bd-b0da-30374d78beab",
+      "name": "Save Qualified Lead"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  status: \"qualified\",\n  message: \"Lead qualified and routed\",\n  id: $json.id,\n  email: $json.email,\n  score: $json.score,\n  classification: $json.classification,\n  route: $json.route,\n  priority: $json.priority\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2064,
+        -64
+      ],
+      "id": "9ae2f73e-519e-43ee-860a-351983303a2f",
+      "name": "Return Qualified Response"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-intake",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -160,
+        0
+      ],
+      "id": "cdd0c86c-fe06-43dd-a97e-1160ff935cb7",
+      "name": "Lead Intake Webhook",
+      "webhookId": "7841b7a6-995f-46fb-a321-e6cdd7aa57a5"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "647ed988-d0ea-41bd-8180-02a33769e31c",
+              "leftValue": "={{ $json.body.name }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "81ce8e23-bdf5-4f4c-9f83-4c340c2b41c0",
+              "leftValue": "={{ $json.body.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "34d8d474-247b-4eb5-9fb6-f92b6ab4070c",
+              "leftValue": "={{ $json.body.message }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "78cfcf0a-0034-4274-95de-2835277edab9",
+              "leftValue": "={{ $json.body.email }}",
+              "rightValue": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$",
+              "operator": {
+                "type": "string",
+                "operation": "regex"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        96,
+        0
+      ],
+      "id": "c900bddb-1f9b-41be-961a-0086a94e45d7",
+      "name": "Validate Lead Input"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "e55aa080-1004-407f-b2aa-935c5d0bd08f",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "number",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        464,
+        -144
+      ],
+      "id": "557210e2-9247-4b2a-a405-90ca5b1b4e85",
+      "name": "Is Duplicate?"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"duplicate\",\n  \"message\": \"Lead already exists\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        720,
+        -224
+      ],
+      "id": "8d56744b-885c-45e6-9cc3-83b96f0078c2",
+      "name": "Return Duplicate Response"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"status\": \"error\",\n  \"message\": \"Missing required lead fields\"\n}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        304,
+        176
+      ],
+      "id": "e4746d3a-d394-4028-998f-836d193e636f",
+      "name": "Return Invalid Lead Response"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.classification }}",
+                    "rightValue": "hot",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "07bd40af-539a-4ee8-834b-bc483eefcb7b"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Hot Lead"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "d378ed76-8072-4ed9-bcf0-41ab482980a2",
+                    "leftValue": "={{ $json.classification }}",
+                    "rightValue": "warm",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Warm Lead"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "66058723-82c6-4dd7-8fde-8697e117b3e6",
+                    "leftValue": "={{ $json.classification }}",
+                    "rightValue": "cold",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Cold Lead"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1344,
+        -16
+      ],
+      "id": "7d33c287-eebd-4512-9b53-1da6d36fe9c5",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "985f3874-794e-4b68-a4e6-3112f5f0c3eb",
+              "name": "route",
+              "value": "urgent_sales",
+              "type": "string"
+            },
+            {
+              "id": "c8b9eb74-ab7b-4a8b-a23c-7c7349f1836d",
+              "name": "priority",
+              "value": "high",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1568,
+        -128
+      ],
+      "id": "60597aea-e5a1-480a-bdb1-93498432a759",
+      "name": "Set Hot Lead Route"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e4fcee28-8c16-4ade-b238-c58843bc6ead",
+              "name": "route",
+              "value": "sales_follow_up",
+              "type": "string"
+            },
+            {
+              "id": "93780e23-4065-484a-b059-796afdede84e",
+              "name": "priority",
+              "value": "normal",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1584,
+        48
+      ],
+      "id": "8a131922-8050-4fd8-80a7-baf0a8262bf2",
+      "name": "Set Warm Lead Route"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b554e3a5-4952-4c4a-860e-a7b4d1a30b74",
+              "name": "route",
+              "value": "nurture",
+              "type": "string"
+            },
+            {
+              "id": "c74e761a-8084-4663-822b-80baebce532c",
+              "name": "priority",
+              "value": "low",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1600,
+        240
+      ],
+      "id": "304b0171-1a7e-4b7f-bfd7-ad1dd851e0c7",
+      "name": "Set Cold Lead Route"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0d3eda67-ef6d-4ba4-b0be-050cb14d638d",
+              "name": "route",
+              "value": "manual_review",
+              "type": "string"
+            },
+            {
+              "id": "69b4c46a-cca7-4422-92d9-a7eb9b369ef1",
+              "name": "priority",
+              "value": "review",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1648,
+        608
+      ],
+      "id": "107fcdbc-8bc2-42ef-9159-97c02e9be52b",
+      "name": "Set Manual Review Route"
+    }
+  ],
+  "connections": {
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Qualify Lead with AI",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Qualify Lead with AI",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Existing Lead": {
+      "main": [
+        [
+          {
+            "node": "Is Duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Lead Data": {
+      "main": [
+        [
+          {
+            "node": "Qualify Lead with AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualify Lead with AI": {
+      "main": [
+        [
+          {
+            "node": "Save Qualified Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Qualified Lead": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead Intake Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Lead Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Lead Input": {
+      "main": [
+        [
+          {
+            "node": "Check Existing Lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Invalid Lead Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Return Duplicate Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Lead Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Set Hot Lead Route",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Warm Lead Route",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Cold Lead Route",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Manual Review Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Hot Lead Route": {
+      "main": [
+        [
+          {
+            "node": "Return Qualified Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Warm Lead Route": {
+      "main": [
+        [
+          {
+            "node": "Return Qualified Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Cold Lead Route": {
+      "main": [
+        [
+          {
+            "node": "Return Qualified Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Manual Review Route": {
+      "main": [
+        [
+          {
+            "node": "Return Qualified Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "active": false,
+  "pinData": {}
+}
