@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+credentials/
+exports/raw/
+.n8n/
+node_modules/
+__pycache__/
